@@ -210,13 +210,13 @@ solc = "0.8.30"
 [profile.zksync]
 src = "src/zksync"
 test = "test/zksync"
-is-system = true
 via-ir = true
 optimizer = true
 solc = "0.8.30"
 
 [profile.zksync.zksync]
 zksolc = "1.5.15"
+enable_eravm_extensions = true
 ```
 
 ## 🚀 Deployment
