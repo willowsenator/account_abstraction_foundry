@@ -18,10 +18,10 @@ solc = "0.8.30"
 src = "src/zksync"
 test = "test/zksync"
 script= "script/zksync"
-is-system = true
 via-ir = true
 optimizer = true
 solc = "0.8.30"
 
 [profile.zksync.zksync]
 zksolc = "1.5.15"
+enable_eravm_extensions = true
