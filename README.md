@@ -216,7 +216,7 @@ optimizer = true
 solc = "0.8.30"
 
 [profile.zksync.zksync]
-zksolc = "1.5.18"
+zksolc = "1.5.15"
 ```
 
 ## 🚀 Deployment
