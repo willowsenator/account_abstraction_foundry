@@ -214,6 +214,8 @@ is-system = true
 via-ir = true
 optimizer = true
 solc = "0.8.30"
+
+[profile.zksync.zksync]
 zksolc = "1.5.18"
 ```
 
