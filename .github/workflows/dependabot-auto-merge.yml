@@ -30,6 +30,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
           PACKAGE_ECOSYSTEM: ${{ steps.metadata.outputs.package-ecosystem }}
+          UPDATED_DEPENDENCIES: ${{ steps.metadata.outputs.updated-dependencies-json }}
         shell: bash
         run: |
           #!/usr/bin/env bash
@@ -88,7 +89,7 @@ jobs:
             local decision=$1 detail=$2 color failed=0
             if [[ "$decision" != merged ]]; then
               case "$decision" in
-                major) color=d93f0b ;;
+                major|manual-review) color=d93f0b ;;
                 no-ci) color=fbca04 ;;
                 ci-failed|merge-failed) color=b60205 ;;
                 timeout) color=c5def5 ;;
@@ -117,8 +118,49 @@ jobs:
             *) finish unknown-type "$update_type" ;;
           esac
           
+          # Only ecosystems with a rule require metadata; emit fixed reasons, never input.
+          case "$package_ecosystem" in
+            cargo|docker|docker_compose)
+              review_reason=$(jq -rs --arg ecosystem "$package_ecosystem" '
+                def version:
+                  if type != "string" then null
+                  else
+                    (capture("^v?(?<major>[0-9]+)\\.(?<minor>[0-9]+)") // null)
+                    | if . == null then null
+                      else with_entries(.value |= (sub("^0+"; "") | if . == "" then "0" else . end))
+                      end
+                  end;
+                if length != 1 then "unreadable-metadata"
+                elif (.[0] | type) != "array" then "unreadable-metadata"
+                elif (.[0] | length) == 0 then "unreadable-metadata"
+                elif any(.[0][]; if type != "object" then true
+                                elif (.dependencyName | type) != "string" then true
+                                else (.dependencyName | length) == 0 end)
+                then "unreadable-metadata"
+                else
+                  [.[0][] |
+                    if $ecosystem == "cargo" or (.dependencyName == "python" or (.dependencyName | endswith("/python"))) then
+                      (.prevVersion | version) as $previous |
+                      (.newVersion | version) as $next |
+                      if $previous == null or $next == null then "unreadable-metadata"
+                      elif $ecosystem == "cargo" then
+                        if $previous.major == "0" and
+                           ($previous.minor != $next.minor or
+                            ($previous.minor == "0" and .prevVersion != .newVersion))
+                        then "cargo-pre-1.0" else empty end
+                      elif $previous.major != $next.major or $previous.minor != $next.minor
+                      then "python-minor" else empty end
+                    else empty end
+                  ] |
+                  if index("unreadable-metadata") then "unreadable-metadata"
+                  else .[0] // "" end
+                end
+              ' <<< "${UPDATED_DEPENDENCIES:-}" 2>/dev/null) || review_reason=unreadable-metadata
+              [[ -z "$review_reason" ]] || finish manual-review "$review_reason"
+              ;;
+          esac
           started=$SECONDS
-          empty_seen=0
+          missing_ci_seen=0
           while :; do
             status=0
             checks=$(gh pr checks "$pr" --repo "$repo" --json name,workflow,bucket 2> "$diagnostic") || status=$?
@@ -127,7 +169,7 @@ jobs:
             elif [[ $status == 1 ]] && grep -q 'no checks reported' "$diagnostic"; then
               checks='[]'
             else
-              empty_seen=0
+              missing_ci_seen=0
               detail=$(collapse_error)
               detail=${detail:-exit $status}
               if (( SECONDS - started >= wait_seconds )); then finish timeout "$detail"; fi
@@ -136,14 +178,16 @@ jobs:
             fi
             failed=$(jq -r '[.[] | select(.bucket == "fail" or .bucket == "cancel") | .name] | join(",")' <<< "$checks")
             [[ -z "$failed" ]] || finish ci-failed "$failed"
-            count=$(jq length <<< "$checks")
-            if [[ $count == 0 ]]; then
-              if (( empty_seen )); then finish no-ci -; fi
-              empty_seen=1
+            if ! jq -e 'any(.[]; .workflow == "CI")' > /dev/null <<< "$checks"; then
+              if (( missing_ci_seen )); then finish no-ci -; fi
+              missing_ci_seen=1
             else
-              empty_seen=0
+              missing_ci_seen=0
               pending=$(jq -r '[.[] | select(.bucket != "pass" and .bucket != "skipping") | .name] | join(",")' <<< "$checks")
-              [[ -n "$pending" ]] || break
+              if [[ -z "$pending" ]]; then
+                jq -e 'any(.[]; .workflow == "CI" and .bucket == "pass")' > /dev/null <<< "$checks" || finish no-ci -
+                break
+              fi
               if (( SECONDS - started >= wait_seconds )); then finish timeout "$pending"; fi
             fi
             sleep "$poll_seconds"
