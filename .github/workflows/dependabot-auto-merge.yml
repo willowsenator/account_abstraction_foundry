@@ -192,10 +192,15 @@ jobs:
             fi
             sleep "$poll_seconds"
           done
-          status=0
-          gh_write pr merge "$pr" --repo "$repo" --squash --delete-branch --match-head-commit "$head" > "$write_output" 2> "$diagnostic" || status=$?
-          if [[ $status != 0 ]]; then
+          [[ "$package_ecosystem" != submodules ]] || finish manual-review submodule
+          readonly merge_attempts=3
+          for ((attempt=1; attempt<=merge_attempts; attempt++)); do
+            status=0
+            gh_write pr merge "$pr" --repo "$repo" --squash --delete-branch --match-head-commit "$head" > "$write_output" 2> "$diagnostic" || status=$?
+            if [[ $status == 0 ]]; then finish merged -; fi
             detail=$(collapse_error)
-            finish merge-failed "${detail:-exit $status}"
-          fi
-          finish merged -
+            if (( attempt == merge_attempts )) || [[ $detail != *'Base branch was modified'* ]]; then
+              finish merge-failed "${detail:-exit $status}"
+            fi
+            sleep "$poll_seconds"
+          done
