@@ -205,7 +205,7 @@ Key settings in `foundry.toml`:
 [profile.ethereum]
 src = "src/ethereum"
 test = "test/ethereum"
-solc = "0.8.28"
+solc = "0.8.30"
 
 [profile.zksync]
 src = "src/zksync"
@@ -213,7 +213,9 @@ test = "test/zksync"
 is-system = true
 via-ir = true
 optimizer = true
-solc = "0.8.24"
+solc = "0.8.30"
+
+[profile.zksync.zksync]
 zksolc = "1.5.15"
 ```
 
